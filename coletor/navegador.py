@@ -31,6 +31,8 @@ class NavegadorPublico:
             "leje.com.br",
             "www.d1lance.com.br",
             "d1lance.com.br",
+            "www.leilaoimovel.com.br",
+            "leilaoimovel.com.br",
         }
         if not self.hosts or not self.hosts <= allowed:
             raise ValueError("Domínio não autorizado para coleta pública")

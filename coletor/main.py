@@ -2,6 +2,7 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
+from .logs import event
 from datetime import datetime
 from .evidencias import agora, evidenciar_anuncio, revalidar
 from .dedupe import consolidar, deduplicar
@@ -25,7 +26,15 @@ def parser():
     )
     ap.add_argument(
         "--fonte",
-        choices=[*FONTES, "zuk_site", "zuk_apify", "mega_apify", "entrada", "djen", "todas"],
+        choices=[
+            *FONTES,
+            "zuk_site",
+            "zuk_apify",
+            "mega_apify",
+            "entrada",
+            "djen",
+            "todas",
+        ],
         default="todas",
     )
     ap.add_argument(
@@ -53,19 +62,44 @@ def parser():
     ap.add_argument("--anuncios-via-editais-max", type=int, default=100)
     ap.add_argument("--paginas", type=int, default=6)
     ap.add_argument("--zuk-api", action="store_true")
-    ap.add_argument("--zuk-apify", action="store_true", help="Executa o Actor Zuk da conta Apify conectada")
+    ap.add_argument(
+        "--zuk-apify",
+        action="store_true",
+        help="Executa o Actor Zuk da conta Apify conectada",
+    )
     ap.add_argument("--zuk-apify-max-resultados", type=int, default=800)
     ap.add_argument("--zuk-apify-teto-usd", type=float, default=2.0)
-    ap.add_argument("--zuk-apify-dataset", type=Path, help="Reprocessa um dataset Zuk Apify salvo sem custo")
+    ap.add_argument(
+        "--zuk-apify-dataset",
+        type=Path,
+        help="Reprocessa um dataset Zuk Apify salvo sem custo",
+    )
     ap.add_argument("--zuk-pdp", action="store_true")
     ap.add_argument(
         "--zuk-site",
         action="store_true",
         help="Adiciona Zuk direta por navegador, independente da Gecko",
     )
-    ap.add_argument("--leje-navegador", action="store_true", help="Usa Chromium normal no catálogo LEJE")
-    ap.add_argument("--d1lance-navegador", action="store_true", help="Usa Chromium normal no catálogo D1Lance")
+    ap.add_argument(
+        "--leje-navegador",
+        action="store_true",
+        help="Usa Chromium normal no catálogo LEJE",
+    )
+    ap.add_argument(
+        "--d1lance-navegador",
+        action="store_true",
+        help="Usa Chromium normal no catálogo D1Lance",
+    )
     ap.add_argument("--zuk-url", help="Busca pública Zuk com mínimo de R$ 2 milhões")
+    ap.add_argument(
+        "--leilaoimovel", action="store_true", help="Adiciona o agregador Leilão Imóvel"
+    )
+    ap.add_argument(
+        "--leilaoimovel-navegador",
+        action="store_true",
+        help="Coleta Leilão Imóvel em navegador público normal",
+    )
+    ap.add_argument("--leilaoimovel-url", help="Catálogo público Leilão Imóvel em SP")
     ap.add_argument(
         "--mega-url", help="Busca pública Mega; mínimo normalizado para R$ 2 milhões"
     )
@@ -203,10 +237,10 @@ def _enriquecer(lot, http, args, services, counters, publicacoes):
             if "erro" in entry:
                 message = str(entry["erro"])
                 http_status = re.search(r"HTTP\s*(\d{3})", message, re.I)
-                blocked = bool(
-                    http_status
-                    and http_status[1] in {"401", "403", "429"}
-                ) or "bloqueio" in message.casefold()
+                blocked = (
+                    bool(http_status and http_status[1] in {"401", "403", "429"})
+                    or "bloqueio" in message.casefold()
+                )
                 doc["status"] = (
                     f"Bloqueado HTTP {http_status[1]}"
                     if http_status and blocked
@@ -338,9 +372,7 @@ def main(argv=None):
     if args.mega_apify and args.offline and not args.mega_apify_dataset:
         ap.error("--mega-apify exige rede, exceto ao reprocessar --mega-apify-dataset")
     if args.mega_navegador and args.offline:
-        ap.error(
-            "--mega-navegador exige modo online"
-        )
+        ap.error("--mega-navegador exige modo online")
     if args.fonte == "entrada" and not args.entrada:
         ap.error("--fonte entrada exige --entrada")
     if args.segundo_grau and not args.tjsp:
@@ -368,7 +400,9 @@ def main(argv=None):
         or args.zuk_apify_max_resultados > 3000
         or args.zuk_apify_teto_usd <= 0
     ):
-        ap.error("Limite do Actor Zuk precisa estar entre 1 e 3000 e custo acima de zero")
+        ap.error(
+            "Limite do Actor Zuk precisa estar entre 1 e 3000 e custo acima de zero"
+        )
     if min(args.paginas, args.djen_paginas, args.djen_dias) < 1:
         ap.error("Páginas/dias precisam ser positivos")
     try:
@@ -388,7 +422,22 @@ def main(argv=None):
     http = ClienteHTTP(
         cache=args.cache, offline=args.offline, force_refresh=args.sem_cache
     )
-    sources = {n: (adapter, {}) for n, adapter in FONTES.items()}
+    sources = {
+        n: (adapter, {})
+        for n, adapter in FONTES.items()
+        if n != "leilaoimovel"
+        or args.leilaoimovel
+        or args.leilaoimovel_navegador
+        or args.fonte == "leilaoimovel"
+    }
+    if "leilaoimovel" in sources:
+        sources["leilaoimovel"] = (
+            FONTES["leilaoimovel"],
+            {
+                "url_busca": args.leilaoimovel_url,
+                "navegador": args.leilaoimovel_navegador,
+            },
+        )
     if args.zuk_site or args.fonte == "zuk_site":
         from .fontes.zuk_site import ZukSite
 
@@ -468,6 +517,8 @@ def main(argv=None):
             segundo_grau=args.segundo_grau,
             max_relacionados=args.tjsp_max_relacionados,
             limite_processos=args.tjsp_max_processos,
+            checkpoint_path=Path(args.saida).with_suffix("")
+            / "captcha_tjsp_checkpoint.json",
         )
     candidates = []
     publicacoes = []
@@ -476,6 +527,7 @@ def main(argv=None):
     if args.triangular and "djen" not in names:
         names.append("djen")
     for name in names:
+        event("source.collection.started", source=name, outcome="started")
         source_type, options = sources[name]
         channel = (
             "Zuk / GeckoAPI" if name == "zuk" and args.zuk_api else source_type.nome
@@ -495,7 +547,17 @@ def main(argv=None):
                 limite=args.limite,
                 **(
                     {**options, "paginas": args.paginas}
-                    if name in {"grupolance", "mega", "zuk", "publicjud", "zuk_site", "leje", "d1lance"}
+                    if name
+                    in {
+                        "grupolance",
+                        "mega",
+                        "zuk",
+                        "publicjud",
+                        "zuk_site",
+                        "leje",
+                        "d1lance",
+                        "leilaoimovel",
+                    }
                     else options
                 ),
             )
@@ -571,6 +633,13 @@ def main(argv=None):
                 **{k: http.metrics[k] - before[k] for k in http.metrics},
             }
         )
+        event(
+            "source.collection.finished",
+            source=name,
+            count=len(read),
+            outcome="partial" if errors or pending else "success",
+            level="WARNING" if errors else "INFO",
+        )
         print(
             f"[{channel}] {state}: {len(read)} detalhes, {len(errors)} erros, {len(pending)} pendências"
         )
@@ -608,6 +677,9 @@ def main(argv=None):
             print(
                 f"[Qualificação] {index + 1}/{len(candidates)} candidatos processados"
             )
+    tjsp_retry_summary = {}
+    if args.tjsp and services.get("tjsp"):
+        tjsp_retry_summary = services["tjsp"].repetir_captchas()
     for key in ("PDF", "DJEN", "TJSP"):
         if (
             key == "PDF"
@@ -618,18 +690,38 @@ def main(argv=None):
             and not args.tjsp
         ):
             continue
+        retry_detail = ""
+        retry_pendencias = 0
+        retry_erros = 0
+        if key == "TJSP" and tjsp_retry_summary:
+            retry_pendencias = tjsp_retry_summary["pendentes"]
+            retry_erros = tjsp_retry_summary["falhas_apos_captcha"]
+            retry_detail = (
+                "CAPTCHA: "
+                f"{tjsp_retry_summary['captchas_detectados']} detectados, "
+                f"{tjsp_retry_summary['resolvidos']} resolvidos, "
+                f"{retry_pendencias} pendentes após até 2 repetições; "
+                f"{tjsp_retry_summary['retornos_sem_captcha']} retornos sem dados, "
+                f"{retry_erros} falhas após CAPTCHA; "
+                f"{tjsp_retry_summary['tentativas_adicionais']} tentativas adicionais, "
+                f"{tjsp_retry_summary['esperas']} esperas de 60s."
+            )
         executions.append(
             {
                 "Fonte": key,
                 "Lotes lidos": counters[key],
-                "Erros": counters[key + " erros"],
-                "Detalhes": f"Buscas por código Mega no DJEN: {len(services.get('buscas_por_lote', {}))}"
-                if key == "DJEN" and services.get("buscas_por_lote")
-                else "",
+                "Erros": counters[key + " erros"] + retry_erros,
+                "Detalhes": retry_detail
+                or (
+                    f"Buscas por código Mega no DJEN: {len(services.get('buscas_por_lote', {}))}"
+                    if key == "DJEN" and services.get("buscas_por_lote")
+                    else ""
+                ),
+                "Pendências": retry_pendencias,
                 "Início": started,
                 "Fim": agora(),
                 "Situação": "Parcial"
-                if counters[key + " erros"]
+                if counters[key + " erros"] or retry_pendencias or retry_erros
                 else "Concluída"
                 if counters[key]
                 else "Concluída sem resultados",

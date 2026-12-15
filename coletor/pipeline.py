@@ -42,6 +42,8 @@ class Coleta(Modelo):
     mega_apify_actor: str | None = None
     leje_navegador: bool = True
     d1lance_navegador: bool = True
+    leilaoimovel_navegador: bool = True
+    leilaoimovel_url: str | None = None
 
 
 class Precos(Modelo):
@@ -68,9 +70,31 @@ class IA(Modelo):
 
 class Configuracao(Modelo):
     fontes: list[
-        Literal["grupolance", "mega", "mega_apify", "zuk", "zuk_site", "zuk_apify", "publicjud", "djen", "leje", "d1lance"]
+        Literal[
+            "grupolance",
+            "mega",
+            "mega_apify",
+            "zuk",
+            "zuk_site",
+            "zuk_apify",
+            "publicjud",
+            "djen",
+            "leje",
+            "d1lance",
+            "leilaoimovel",
+        ]
     ] = Field(
-        default_factory=lambda: ["grupolance", "mega", "mega_apify", "zuk_site", "zuk_apify", "publicjud", "djen", "leje", "d1lance"]
+        default_factory=lambda: [
+            "grupolance",
+            "mega",
+            "mega_apify",
+            "zuk_site",
+            "zuk_apify",
+            "publicjud",
+            "djen",
+            "leje",
+            "d1lance",
+        ]
     )
     diretorio_saida: str = "output/pipeline"
     coleta: Coleta = Field(default_factory=Coleta)
@@ -138,7 +162,7 @@ def diagnostico(config):
     }
 
 
-def main(argv=None):
+def _main(argv=None):
     ap = argparse.ArgumentParser(
         description="Coleta e análise preliminar Simetrio em um comando"
     )
@@ -235,11 +259,29 @@ def main(argv=None):
             "--djen-dias",
             str(c.djen_dias),
         ]
-        for name in ["grupolance", "mega", "mega_apify", "zuk", "zuk_site", "zuk_apify", "publicjud", "djen", "leje", "d1lance"]:
+        for name in [
+            "grupolance",
+            "mega",
+            "mega_apify",
+            "zuk",
+            "zuk_site",
+            "zuk_apify",
+            "publicjud",
+            "djen",
+            "leje",
+            "d1lance",
+            "leilaoimovel",
+        ]:
             if name not in config.fontes:
                 values += ["--sem-fonte", name]
         if "zuk_site" in config.fontes:
             values += ["--zuk-site"]
+        if "leilaoimovel" in config.fontes:
+            values += ["--leilaoimovel"]
+            if c.leilaoimovel_navegador:
+                values += ["--leilaoimovel-navegador"]
+            if c.leilaoimovel_url:
+                values += ["--leilaoimovel-url", c.leilaoimovel_url]
         if c.leje_navegador and "leje" in config.fontes:
             values += ["--leje-navegador"]
         if c.d1lance_navegador and "d1lance" in config.fontes:
@@ -283,7 +325,10 @@ def main(argv=None):
             values += ["--limite", str(c.limite_por_fonte)]
         gravar(root / "pipeline_manifesto.json", manifest)
         print("[Pipeline] Coleta pública e Excel", flush=True)
+        from .logs import event
+        event("pipeline.collection.started", outcome="started")
         coletar(values)
+        event("pipeline.collection.finished")
         evidence.mkdir(exist_ok=True)
         for p in workbook.with_suffix("").iterdir():
             if p.is_file():
@@ -321,7 +366,10 @@ def main(argv=None):
     from .ia.execucao import executar
 
     print("[Pipeline] Dossiês, análise e dois PDFs", flush=True)
+    from .logs import event
+    event("pipeline.analysis.started", outcome="started")
     summary = executar(workbook, evidence, root, config.ia.model_dump())
+    event("pipeline.reports.generated", outcome="success" if summary["concluida"] else "partial")
     manifest["etapas"]["ia"] = summary
     manifest["finalizado_em"] = agora().isoformat()
     complete = summary["concluida"] and not manifest["fontes_com_falhas"]
@@ -340,6 +388,35 @@ def main(argv=None):
     gravar(root / "pipeline_manifesto.json", manifest)
     print(f"Execução: {root}\nEstado: {manifest['estado']}", flush=True)
     return 0 if complete else 2
+
+
+def main(argv=None):
+    import time
+    import uuid
+    from .logs import configure_logging, bind_context, event
+
+    configure_logging("pipeline")
+    if not __import__("os").getenv("SIMETRIO_RUN_ID"):
+        bind_context(run_id=str(uuid.uuid4()))
+    started = time.monotonic()
+    event("pipeline.started", outcome="started")
+    try:
+        code = _main(argv)
+        event(
+            "pipeline.finished",
+            outcome="success" if code == 0 else "partial",
+            duration_ms=(time.monotonic() - started) * 1000,
+        )
+        return code
+    except BaseException as exc:
+        event(
+            "pipeline.failed",
+            level="ERROR",
+            outcome="failure",
+            error_code="PIPELINE_FAILED",
+            error_type=type(exc).__name__,
+        )
+        raise
 
 
 if __name__ == "__main__":

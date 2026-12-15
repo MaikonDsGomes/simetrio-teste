@@ -7,6 +7,7 @@ from pathlib import Path
 from .contrato import PROMPT, VERSAO, esperados, validar, validar_com_ressalvas
 from .dossies import digest
 from .modelos import Analise
+from ..logs import event
 
 
 def caminho(path):
@@ -246,6 +247,12 @@ class ClienteAnalise:
                 self.ledger["tentativas"] >= self.config.get("max_requisicoes", 100)
                 or Decimal(self.ledger["reservado_usd"]) + reserve > cap
             ):
+                event(
+                    "gemini.budget.exhausted",
+                    level="WARNING",
+                    outcome="blocked",
+                    reserved_usd=self.ledger["reservado_usd"],
+                )
                 return pending(
                     "pendente_orcamento",
                     "Orçamento conservador ou limite de requisições atingido; casos preservados para retomada.",
@@ -255,6 +262,12 @@ class ClienteAnalise:
                 Decimal(self.ledger["reservado_usd"]) + reserve
             )
             self.ledger["tentativas"] += 1
+            event(
+                "gemini.request.started",
+                outcome="started",
+                model=self.model,
+                attempt=attempt + 1,
+            )
             gravar(self.ledger_path, self.ledger)
             try:
                 from google.genai import types
@@ -289,6 +302,12 @@ class ClienteAnalise:
                     )
                     self.ledger["entrada_tokens"] += input_tokens
                     self.ledger["saida_tokens"] += output_tokens
+                    event(
+                        "gemini.usage",
+                        model=self.model,
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                    )
                     # If observed usage exceeds its bound, freeze further requests.
                     if actual > reserve:
                         self.ledger["reservado_usd"] = str(cap)
@@ -341,8 +360,15 @@ class ClienteAnalise:
                         },
                     )
                 gravar(cachepath, result)
+                event("gemini.analysis.completed", model=self.model)
                 return result
             except ValueError as exc:
+                event(
+                    "gemini.response.rejected",
+                    level="WARNING",
+                    outcome="failure",
+                    error_code="RESPONSE_VALIDATION",
+                )
                 # Preserve rejected public-source output for audit; never publish
                 # it as an approved analysis. Validation messages contain no keys.
                 diagnostic = {
@@ -363,6 +389,15 @@ class ClienteAnalise:
                 )
             except Exception as exc:  # noqa: BLE001 — Falhas do SDK não interrompem os demais casos.
                 status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+                event(
+                    "gemini.request.failed",
+                    level="ERROR",
+                    outcome="failure",
+                    model=self.model,
+                    http_status=status if isinstance(status, int) else 0,
+                    error_type=type(exc).__name__,
+                    attempt=attempt + 1,
+                )
                 if status == 404:
                     self.falha_fatal = (
                         "modelo_indisponivel",

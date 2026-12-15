@@ -116,8 +116,10 @@ class ClienteHTTP:
         if not self.robots[root].can_fetch(self.session.headers["User-Agent"], url):
             raise FonteBloqueada(f"robots.txt não permite a URL: {url}")
 
-    def get(self, url):
-        return self._get_cached(url, ".html", check_robots=True)
+    def get(self, url, *, force_refresh=False):
+        return self._get_cached(
+            url, ".html", check_robots=True, force_refresh=force_refresh
+        )
 
     def get_json_api(self, url):
         import json
@@ -125,7 +127,7 @@ class ClienteHTTP:
         body, _ = self._get_cached(url, ".json", check_robots=False)
         return json.loads(body)
 
-    def post_publico(self, url, dados):
+    def post_publico(self, url, dados, *, force_refresh=False):
         """Submit an observed public search form; no authentication or captcha."""
         signature = json.dumps([url, dados], sort_keys=True, ensure_ascii=False)
         path = (
@@ -133,7 +135,7 @@ class ClienteHTTP:
             / agora().strftime("%Y-%m-%d")
             / (hashlib.sha256(signature.encode()).hexdigest() + ".html")
         )
-        if path.exists() and not self.force_refresh:
+        if path.exists() and not (self.force_refresh or force_refresh):
             self.metrics["Cache HTTP"] += 1
             return path.read_text(encoding="utf-8"), str(path)
         if self.offline:
@@ -155,11 +157,11 @@ class ClienteHTTP:
         path.write_text(response.text, encoding="utf-8")
         return response.text, str(path)
 
-    def _get_cached(self, url, suffix, *, check_robots):
+    def _get_cached(self, url, suffix, *, check_robots, force_refresh=False):
         day = agora().strftime("%Y-%m-%d")
         name = hashlib.sha256(url.encode()).hexdigest() + suffix
         path = self.cache / day / name
-        if path.exists() and not self.force_refresh:
+        if path.exists() and not (self.force_refresh or force_refresh):
             self.metrics["Cache HTTP"] += 1
             return path.read_text(encoding="utf-8"), str(path)
         if self.offline:
