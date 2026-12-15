@@ -1,0 +1,39 @@
+{
+  "fontes": ["grupolance", "mega", "mega_apify", "zuk", "zuk_site", "zuk_apify", "publicjud", "djen", "leje", "d1lance"],
+  "diretorio_saida": "output/pipeline",
+  "coleta": {
+    "paginas": 25,
+    "djen_paginas": 10,
+    "djen_dias": 90,
+    "pdf_max": 150,
+    "tjsp_max_processos": 80,
+    "tjsp_max_relacionados": 3,
+    "mega_navegador": true,
+    "offline": false,
+    "cache": "cache",
+    "zuk_gecko": true,
+    "gecko_max_chamadas": 100,
+    "zuk_apify_max_resultados": 800,
+    "zuk_apify_teto_usd": 2.0,
+    "mega_apify_max_resultados": 200,
+    "mega_apify_teto_usd": 1.0,
+    "mega_apify_preco_minimo": 2000000,
+    "leje_navegador": true,
+    "d1lance_navegador": true
+  },
+  "ia": {
+    "provedor": "gemini",
+    "habilitada": true,
+    "modelo": "",
+    "max_casos": 50,
+    "max_requisicoes": 100,
+    "max_caracteres_dossie": 100000,
+    "max_tokens_entrada": 160000,
+    "max_tokens_saida": 18000,
+    "max_tokens_saida_revisao": 8000,
+    "limite_usd": 2,
+    "precos_usd_milhao": {"entrada": 0.3, "saida": 2.5},
+    "retentativas": 1,
+    "concorrencia": 1
+  }
+}
