@@ -1,5 +1,9 @@
 # Coletor de leilões judiciais em SP
 
+Logs estruturados por dia, com proteção de dados sensíveis e correlação por usuário/execução: [guia de logs](docs/LOGS.md).
+
+Para executar a nova API REST com login JWT, banco MySQL, worker e entrega ao OneDrive, consulte o [guia da API](docs/API_REST.md). A execução exige configurar os novos valores no `.env`, iniciar MySQL/Redis e registrar o aplicativo Microsoft Entra.
+
 Originação de imóveis judiciais no Estado de São Paulo com mínimo da última praça >= R$ 2 milhões. Execuções fiscais, Fazenda Pública no polo ativo, regimes fora do escopo e leilões sem vigência são excluídos. A qualificação por CNJ registra o que foi identificado em fontes públicas e as lacunas para conferência.
 
 ## Chaves no `.env`
@@ -62,6 +66,20 @@ powershell -File scripts/executar_pipeline.ps1 -SomenteAnalise "output/coleta_si
 ```
 
 Outras opções: `-SomenteColeta`, `-Diagnostico`, `-Saida PASTA` e `-Config ARQUIVO`. O retorno 2 indica execução parcial com IA pendente; Excel e PDFs ficam disponíveis. Retomadas usam a mesma pasta e o orçamento acumulado. Mudança de modelo, dossiê, prompt ou schema exige nova análise. Não execute duas análises simultâneas na mesma pasta; em interrupção abrupta, confirme que nenhum processo está ativo antes de remover `.analise.lock`. A IA usa o SDK oficial `google-genai` e `generate_content`, com saída JSON estruturada e sem ferramentas externas; URLs, documentos e atos públicos são tratados como dados, e referências, trechos e valores são validados antes de publicar a resposta. Revisão humana continua necessária.
+
+### Leilão Imóvel — fonte opcional em piloto
+
+O adaptador `leilaoimovel` descobre anúncios judiciais em SP com filtro de R$ 2 milhões e preserva praças, documentos, descrição e processos citados. Os critérios atuais continuam aplicados ao mínimo da **última praça**, à classe e ao processo principal. CNJ citado em ônus da matrícula não é promovido automaticamente a processo da alienação; referências ambíguas seguem em revisão. A deduplicação usa as mesmas chaves de identidade do restante da coleta.
+
+Piloto isolado, até 20 anúncios, sem IA, APIs pagas ou consultas judiciais novas:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.piloto_leilaoimovel --base output/coleta_sites_diretos_final_20261214/evidencias.json
+```
+
+O piloto gera uma pasta nova com Excel, evidências, manifesto e `piloto.json`, incluindo a comparação de identidade com a base informada. Retorno 2 indica falha ou coleta parcial; nenhuma correspondência encontrada não comprova imóvel novo. `--http` seleciona HTTP explicitamente; `--offline` reprocessa somente cache disponível. Não há troca automática de canal após bloqueio.
+
+**Validação em 15/12/2026:** HTTP e navegador local receberam bloqueio no `robots.txt` (navegador: HTTP 403). O piloto foi encerrado com zero anúncios lidos. O parser foi validado com recorte dos blocos públicos inspecionados no navegador. A fonte permanece fora de `pipeline.json` até validação operacional bem-sucedida. Para selecioná-la explicitamente: `python -m coletor.main --fonte leilaoimovel --leilaoimovel-navegador --paginas 2 --limite 20 --saida output/leilaoimovel.xlsx`. Para coleta junto às demais, use `--leilaoimovel --leilaoimovel-navegador`; no pipeline, adicione `leilaoimovel` à lista `fontes` e configure `coleta.leilaoimovel_navegador`. Detalhes em [LEILAOIMOVEL_PILOTO.md](docs/LEILAOIMOVEL_PILOTO.md).
 
 ### Zuk direta e consultas judiciais
 
