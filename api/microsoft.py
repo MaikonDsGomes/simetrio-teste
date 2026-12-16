@@ -20,6 +20,12 @@ from .models import MicrosoftConnection, OAuthState, User, utcnow
 from .security import decrypt_user_token_cache, encrypt_user_token_cache
 
 GRAPH = "https://graph.microsoft.com/v1.0"
+MSAL_RESERVED_SCOPES = {"openid", "profile", "offline_access"}
+
+
+def _msal_scopes(scopes: list[str] | tuple[str, ...]) -> list[str]:
+    """MSAL adds identity scopes itself and rejects them in explicit scope lists."""
+    return [scope for scope in scopes if scope.casefold() not in MSAL_RESERVED_SCOPES]
 
 
 def _configured():
@@ -45,7 +51,7 @@ def create_authorization_url(db: Session, user: User) -> str:
     encrypt_user_token_cache("configuration-check")
     app = _client()
     flow = app.initiate_auth_code_flow(
-        scopes=list(settings.microsoft_scopes),
+        scopes=_msal_scopes(settings.microsoft_scopes),
         redirect_uri=settings.microsoft_redirect_uri,
     )
     state = flow.get("state")
@@ -97,7 +103,7 @@ def finish_authorization(db: Session, state: str, params: dict[str, str]):
         "tenant_id": (result.get("id_token_claims") or {}).get("tid"),
         "email": email,
         "encrypted_token_cache": encrypt_user_token_cache(cache.serialize()),
-        "scopes": list(settings.microsoft_scopes),
+        "scopes": _msal_scopes(settings.microsoft_scopes),
         "updated_at": utcnow(),
     }
     if connection:
@@ -123,7 +129,9 @@ def _access_token(connection: MicrosoftConnection) -> str:
             user_id=connection.user_id,
         )
         raise RuntimeError("Reconecte sua conta Microsoft para continuar")
-    result = app.acquire_token_silent(list(connection.scopes), account=accounts[0])
+    result = app.acquire_token_silent(
+        _msal_scopes(connection.scopes), account=accounts[0]
+    )
     if not result or "access_token" not in result:
         event(
             "microsoft.session.expired",

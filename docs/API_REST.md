@@ -10,7 +10,7 @@ Logs por dia, identificação do usuário e investigação por execução: [LOGS
 - Chave `Idempotency-Key` impede que repetição de uma chamada POST gere nova coleta. Execução completa usa o `pipeline.json` aprovado; não recebe URLs, flags ou tetos arbitrários do cliente.
 - OAuth Authorization Code para conectar o OneDrive do próprio usuário. O callback é uma exceção ao JWT porque é redirecionamento do Microsoft; é protegido por estado aleatório, single-use e validade de 10 minutos.
 - Excel e os dois PDFs são enviados para `OneDrive/Simetrio/leiloes/AAAA-MM-DD-HH-MM-SS-<id>/`. O horário é o de São Paulo, a identificação torna cada execução única e a repetição da entrega reutiliza essa pasta.
-- A execução manual envia para o e-mail de cadastro do solicitante. A rotina diária executa uma única coleta de segunda a sexta às 07h30, compartilhando o resultado e enviando e-mail individual para cada usuário ativo cadastrado no banco. Usuários inativos não recebem. A lista de destinatários é fixada quando a execução é criada.
+- A execução manual envia para o e-mail de cadastro do solicitante. A rotina diária executa uma única coleta de segunda a sexta às 09h45, compartilhando o resultado e enviando e-mail individual para cada usuário ativo cadastrado no banco. Usuários inativos não recebem. A lista de destinatários é fixada quando a execução é criada.
 - O e-mail inclui o link da pasta e de cada arquivo. Antes do envio, o serviço concede acesso autenticado de leitura à pasta para aquele destinatário. Restrições do tenant/OneDrive podem impedir compartilhamento externo; a falha é registrada sem impedir o envio aos outros usuários.
 - `POST /runs/{id}/retry-delivery` repete importação/upload/e-mail a partir do Excel local sem refazer a coleta.
 - Login e cadastro têm rate limit compartilhado via Redis; se Redis estiver indisponível, a autenticação falha fechada.
@@ -93,7 +93,9 @@ Além da API, Redis, MySQL e worker, abra um terceiro terminal:
 powershell -File scripts/iniciar_agendador.ps1
 ```
 
-O Celery Beat agenda segunda a sexta às **07h30 America/Sao_Paulo**, incluindo feriados que caiam nesses dias. API/worker/agendador e o computador precisam estar ligados; a rotina começa na agenda, e o e-mail sai após concluir o processamento. Execute apenas um Beat. Uma chave por responsável/data evita criar duas execuções da mesma agenda; execução manual usa sua própria chave e continua disponível em `POST /api/v1/runs`.
+O Celery Beat agenda segunda a sexta às **09h45 America/Sao_Paulo**, incluindo feriados que caiam nesses dias. API/worker/agendador e o computador precisam estar ligados. O e-mail sai após o processamento. Execute apenas um Beat. Uma chave por responsável/data evita criar duas execuções da mesma agenda; execução manual usa sua própria chave e continua disponível em `POST /api/v1/runs`.
+
+No iniciador local, `SCHEDULED_OWNER_EMAIL` pode ser definido no ambiente. Quando vazio, o sistema consulta `scheduled_owner.local.json`, arquivo local ignorado pelo Git, com a propriedade `email` do responsável conectado. Inicie o Beat com `python scripts/run_api_local.py beat` usando o ambiente virtual.
 
 Não existe configuração automática de serviço do Windows neste patch. Fechar o terminal do Beat interrompe o agendamento. O estado do Beat fica em `output/scheduler/`; nenhuma chamada externa ou envio real é feito ao apenas iniciar/importar o código.
 

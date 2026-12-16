@@ -20,11 +20,11 @@ class Modelo(BaseModel):
 
 
 class Coleta(Modelo):
-    paginas: int = Field(default=25, ge=1, le=1000)
-    djen_paginas: int = Field(default=10, ge=1, le=1000)
+    paginas: int = Field(default=25, ge=-1, le=1000)
+    djen_paginas: int = Field(default=10, ge=-1, le=1000)
     djen_dias: int = Field(default=90, ge=1, le=3650)
-    pdf_max: int = Field(default=150, ge=0, le=10000)
-    tjsp_max_processos: int = Field(default=80, ge=0, le=5000)
+    pdf_max: int = Field(default=150, ge=-1, le=10000)
+    tjsp_max_processos: int = Field(default=80, ge=-1, le=5000)
     tjsp_max_relacionados: int = Field(default=3, ge=0, le=10)
     limite_por_fonte: int | None = Field(default=None, ge=0)
     cache: str = "cache"
@@ -40,6 +40,7 @@ class Coleta(Modelo):
     mega_apify_teto_usd: float = Field(default=1, gt=0)
     mega_apify_preco_minimo: float = Field(default=2000000, ge=0)
     mega_apify_actor: str | None = None
+    mega_apify_dataset: str | None = None
     leje_navegador: bool = True
     d1lance_navegador: bool = True
     leilaoimovel_navegador: bool = True
@@ -69,6 +70,7 @@ class IA(Modelo):
 
 
 class Configuracao(Modelo):
+    meta_imoveis: int = Field(default=25, ge=1)
     fontes: list[
         Literal[
             "grupolance",
@@ -242,6 +244,8 @@ def _main(argv=None):
             "--triangular",
             "--segundo-grau",
             "--sem-checklist-pdf",
+            "--meta-imoveis",
+            str(config.meta_imoveis),
             "--saida",
             str(workbook),
             "--cache",
@@ -306,6 +310,8 @@ def _main(argv=None):
             ]
             if c.mega_apify_actor:
                 values += ["--mega-apify-actor", c.mega_apify_actor]
+            if c.mega_apify_dataset:
+                values += ["--mega-apify-dataset", str(path_project(c.mega_apify_dataset))]
         if c.offline:
             values += ["--offline"]
         elif c.mega_navegador and "mega" in config.fontes:
@@ -327,7 +333,7 @@ def _main(argv=None):
         print("[Pipeline] Coleta pública e Excel", flush=True)
         from .logs import event
         event("pipeline.collection.started", outcome="started")
-        coletar(values)
+        coleta_codigo = coletar(values)
         event("pipeline.collection.finished")
         evidence.mkdir(exist_ok=True)
         for p in workbook.with_suffix("").iterdir():
@@ -339,6 +345,8 @@ def _main(argv=None):
             if raw_manifest.exists()
             else "Coleta concluída"
         )
+        manifest["meta_imoveis"] = config.meta_imoveis
+        manifest["meta_atingida"] = coleta_codigo == 0
     raw_manifest_path = evidence / "manifesto.json"
     raw_manifest = (
         json.loads(raw_manifest_path.read_text(encoding="utf8"))
@@ -362,7 +370,7 @@ def _main(argv=None):
             encoding="utf8",
         )
         print(f"Execução: {root}")
-        return 2 if manifest["fontes_com_falhas"] else 0
+        return 2 if manifest["fontes_com_falhas"] or not manifest.get("meta_atingida", True) else 0
     from .ia.execucao import executar
 
     print("[Pipeline] Dossiês, análise e dois PDFs", flush=True)
@@ -372,7 +380,11 @@ def _main(argv=None):
     event("pipeline.reports.generated", outcome="success" if summary["concluida"] else "partial")
     manifest["etapas"]["ia"] = summary
     manifest["finalizado_em"] = agora().isoformat()
-    complete = summary["concluida"] and not manifest["fontes_com_falhas"]
+    complete = (
+        summary["concluida"]
+        and not manifest["fontes_com_falhas"]
+        and manifest.get("meta_atingida", True)
+    )
     manifest["estado"] = (
         "Concluída" if complete else "Parcial — conferir fontes e análise IA"
     )

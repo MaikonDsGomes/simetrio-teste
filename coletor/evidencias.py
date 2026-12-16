@@ -218,6 +218,7 @@ def revalidar(lote, decisao, *, referencia=None):
         "processo": lote.processo,
         "classe": lote.classe,
         "objeto": lote.objeto or lote.imovel,
+        "autor": lote.credor_processo or lote.autor,
     }
     if lote.ultima_praca:
         campos["minimo_ultima"] = lote.ultima_praca.minimo

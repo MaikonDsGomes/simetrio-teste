@@ -164,7 +164,7 @@ class RunItem(Base):
     city: Mapped[str] = mapped_column(String(255), default="")
     object_description: Mapped[str] = mapped_column(Text, default="")
     cnj: Mapped[str] = mapped_column(String(32), default="", index=True)
-    case_class: Mapped[str] = mapped_column(String(255), default="")
+    case_class: Mapped[str] = mapped_column(Text, default="")
     auction_status: Mapped[str] = mapped_column(String(120), default="")
     last_stage_date: Mapped[str] = mapped_column(String(64), default="")
     last_stage_minimum: Mapped[str] = mapped_column(String(32), default="")

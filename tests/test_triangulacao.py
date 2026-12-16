@@ -88,7 +88,11 @@ def test_edital_recupera_cnj_e_minimo_antes_de_exportar(tmp_path, monkeypatch):
     assert cli.main(["--triangular", "--sem-checklist-pdf"]) == 0
     assert consultas == [CNJ]
     wb = load_workbook("mapeamento.xlsx", read_only=True, data_only=True)
-    row = list(wb["Mapeamento"].values)[1]
+    row = next(
+        row
+        for row in wb["Revisar"].values
+        if row[3] == LOTE
+    )
     assert row[12] == Decimal("2100000")
     assert row[14] == CNJ
     assert row[18] == "Credor privado de teste"

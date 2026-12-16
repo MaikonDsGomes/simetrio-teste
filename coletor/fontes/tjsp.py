@@ -2,7 +2,6 @@
 
 import re
 import json
-import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit
@@ -152,8 +151,6 @@ class TJSP:
         max_relacionados=0,
         limite_processos=None,
         checkpoint_path=None,
-        intervalo_captcha=60,
-        max_retentativas_captcha=2,
     ):
         self.http = http
         self.segundo_grau = segundo_grau
@@ -161,8 +158,6 @@ class TJSP:
         self.max_relacionados = max_relacionados
         self.limite_processos = limite_processos
         self.checkpoint_path = Path(checkpoint_path) if checkpoint_path else None
-        self.intervalo_captcha = intervalo_captcha
-        self.max_retentativas_captcha = max_retentativas_captcha
         self.lotes_por_cnj = {}
         self.captchas = {}
         self.resumo_retentativas = {
@@ -204,8 +199,8 @@ class TJSP:
             "versao": 1,
             "fonte_processual": "TJSP/e-SAJ e consulta pública unificada",
             "estado": estado,
-            "intervalo_segundos": self.intervalo_captcha,
-            "maximo_retentativas": self.max_retentativas_captcha,
+            "intervalo_segundos": 0,
+            "maximo_retentativas": 0,
             "consultas": list(self.captchas.values()),
             "resumo": dict(self.resumo_retentativas),
             "atualizado_em": agora().isoformat(),
@@ -224,7 +219,7 @@ class TJSP:
         if entry is None:
             entry = {
                 "cnj": cnj,
-                "estado": "aguardando_retentativa",
+                "estado": "captcha_intervencao_manual",
                 "consultas_totais": 1,
                 "retentativas": 0,
                 "tentativas": [
@@ -246,151 +241,16 @@ class TJSP:
         snapshot = self._snapshot_lote(lote)
         if snapshot not in entry["leiloes"]:
             entry["leiloes"].append(snapshot)
-        self._salvar_checkpoint()
+        nota = "TJSP: CAPTCHA na consulta pública; conferir manualmente. Sem nova tentativa automática."
+        if nota not in lote.pendencias:
+            lote.pendencias.append(nota)
+        self._salvar_checkpoint("parcial")
 
-    def repetir_captchas(self):
-        """Retry only CNJs explicitly classified as CAPTCHA, in two bounded batches."""
-        pendentes = [
-            cnj
-            for cnj, entry in self.captchas.items()
-            if entry["estado"] == "aguardando_retentativa"
-        ]
-        if not pendentes:
-            return dict(self.resumo_retentativas)
-        if getattr(self.http, "offline", False):
-            for cnj in pendentes:
-                entry = self.captchas[cnj]
-                entry["estado"] = "captcha_persistente_intervencao_manual"
-                for lote in self.lotes_por_cnj.get(cnj, []):
-                    nota = (
-                        "TJSP: CAPTCHA registrado em modo offline; sem nova consulta, "
-                        "requer conferência manual."
-                    )
-                    if nota not in lote.pendencias:
-                        lote.pendencias.append(nota)
-            self.resumo_retentativas["pendentes"] = len(pendentes)
+    def finalizar_captchas(self):
+        """Preserva bloqueios para revisão sem repetir consultas."""
+        self.resumo_retentativas["pendentes"] = len(self.captchas)
+        if self.captchas:
             self._salvar_checkpoint("parcial")
-            return dict(self.resumo_retentativas)
-        for numero_tentativa in range(1, self.max_retentativas_captcha + 1):
-            if not pendentes:
-                break
-            for cnj in pendentes:
-                self.captchas[cnj]["estado"] = "aguardando_retentativa"
-                self.captchas[cnj]["proxima_tentativa"] = numero_tentativa + 1
-            self._salvar_checkpoint("aguardando_retentativa")
-            event(
-                "tjsp.captcha.retry_wait", outcome="started", attempt=numero_tentativa
-            )
-            time.sleep(self.intervalo_captcha)
-            self.resumo_retentativas["esperas"] += 1
-            ainda_pendentes = []
-            for cnj in pendentes:
-                entry = self.captchas[cnj]
-                self.resultados.pop(cnj, None)
-                result = self.consultar(cnj, force_refresh=True)
-                event(
-                    "tjsp.captcha.retry_finished",
-                    attempt=numero_tentativa,
-                    outcome="blocked"
-                    if self._eh_captcha(result)
-                    else "success"
-                    if result.get("campos")
-                    else "failure",
-                )
-                entry["consultas_totais"] += 1
-                entry["retentativas"] = numero_tentativa
-                entry["tentativas"].append(
-                    {
-                        "numero": entry["consultas_totais"],
-                        "tipo": "repeticao_automatica",
-                        "estado": result.get("estado", ""),
-                        "consultado_em": result.get(
-                            "consultado_em", agora().isoformat()
-                        ),
-                        "url": result.get("url", ""),
-                    }
-                )
-                result["retentativas_captcha"] = numero_tentativa
-                result["consultas_totais_captcha"] = entry["consultas_totais"]
-                if self._eh_captcha(result):
-                    entry["estado"] = "captcha_persistente"
-                    ainda_pendentes.append(cnj)
-                else:
-                    if result.get("campos"):
-                        entry["estado"] = "resolvido"
-                    elif (
-                        result.get("erro")
-                        or result.get("estado") == "Consulta indisponível"
-                    ):
-                        entry["estado"] = "falha_apos_captcha"
-                    else:
-                        entry["estado"] = "retorno_sem_captcha"
-                    entry.pop("proxima_tentativa", None)
-                for lote in self.lotes_por_cnj.get(cnj, []):
-                    if not self._eh_captcha(result):
-                        lote.pendencias = [
-                            item
-                            for item in lote.pendencias
-                            if "captcha" not in item.casefold()
-                            or not item.startswith("TJSP:")
-                        ]
-                    self.enriquecer(lote)
-                    lote.qualificacao["consulta_tjsp"]["retentativas_captcha"] = (
-                        numero_tentativa
-                    )
-                    lote.qualificacao["consulta_tjsp"]["consultas_totais_captcha"] = (
-                        entry["consultas_totais"]
-                    )
-                    if not self._eh_captcha(result):
-                        nota = (
-                            "TJSP: CAPTCHA inicial não reapareceu após "
-                            f"{numero_tentativa} repetição(ões); "
-                            + (
-                                "capa pública atualizada."
-                                if result.get("campos")
-                                else "resposta sem CAPTCHA, mas sem dados processuais confirmados."
-                            )
-                        )
-                        if nota not in lote.observacoes:
-                            lote.observacoes = f"{lote.observacoes} {nota}".strip()
-                if (
-                    self._eh_captcha(result)
-                    and numero_tentativa >= self.max_retentativas_captcha
-                ):
-                    entry["estado"] = "captcha_persistente_intervencao_manual"
-                    entry.pop("proxima_tentativa", None)
-                    for lote in self.lotes_por_cnj.get(cnj, []):
-                        nota = (
-                            "TJSP: CAPTCHA persistiu após "
-                            f"{self.max_retentativas_captcha} repetições automáticas "
-                            f"({self.max_retentativas_captcha + 1} consultas no total); "
-                            "conferir manualmente."
-                        )
-                        if nota not in lote.pendencias:
-                            lote.pendencias.append(nota)
-                self._salvar_checkpoint()
-            pendentes = ainda_pendentes
-            if numero_tentativa >= self.max_retentativas_captcha:
-                break
-        self.resumo_retentativas["tentativas_adicionais"] = sum(
-            entry["retentativas"] for entry in self.captchas.values()
-        )
-        self.resumo_retentativas["resolvidos"] = sum(
-            entry["estado"] == "resolvido" for entry in self.captchas.values()
-        )
-        self.resumo_retentativas["retornos_sem_captcha"] = sum(
-            entry["estado"] == "retorno_sem_captcha" for entry in self.captchas.values()
-        )
-        self.resumo_retentativas["falhas_apos_captcha"] = sum(
-            entry["estado"] == "falha_apos_captcha" for entry in self.captchas.values()
-        )
-        self.resumo_retentativas["pendentes"] = sum(
-            entry["estado"] == "captcha_persistente_intervencao_manual"
-            for entry in self.captchas.values()
-        )
-        self._salvar_checkpoint(
-            "concluido" if self.resumo_retentativas["pendentes"] == 0 else "parcial"
-        )
         return dict(self.resumo_retentativas)
 
     def consultar_unificada(self, cnj, *, force_refresh=False):
@@ -469,14 +329,8 @@ class TJSP:
             body, path = self.http.get(url, force_refresh=force_refresh)
             result = parse_esaj(body, cnj, url)
             result["documento"] = path
-            if not result["campos"]:
-                captcha_esaj = self._eh_captcha(result)
-                fallback = self.consultar_unificada(cnj, force_refresh=force_refresh)
-                if captcha_esaj and not fallback.get("campos"):
-                    fallback["estado_fallback"] = fallback.get("estado", "")
-                    fallback["url_captcha"] = url
-                    fallback["estado"] = "Captcha / intervenção manual"
-                result = fallback
+            if not result["campos"] and not self._eh_captcha(result):
+                result = self.consultar_unificada(cnj, force_refresh=force_refresh)
         except Exception as exc:
             result = {
                 "estado": "Consulta indisponível",

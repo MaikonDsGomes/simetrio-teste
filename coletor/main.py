@@ -165,6 +165,12 @@ def parser():
     ap.add_argument("--revisao-campos", default="revisao_campos.csv")
     ap.add_argument("--revisao-manual", default="revisao_manual.csv")
     ap.add_argument("--limite", type=int)
+    ap.add_argument(
+        "--meta-imoveis",
+        type=int,
+        default=0,
+        help="Meta de imóveis elegíveis únicos; retorno parcial se não for atingida",
+    )
     ap.add_argument("--offline", action="store_true")
     ap.add_argument(
         "--sem-cache",
@@ -218,7 +224,7 @@ def _enriquecer(lot, http, args, services, counters, publicacoes):
             downloads = services.setdefault("documentos_pdf", {})
             document_url = doc["url"]
             if document_url not in downloads:
-                if counters["PDF"] >= args.pdf_max:
+                if args.pdf_max >= 0 and counters["PDF"] >= args.pdf_max:
                     lot.pendencias.append("Teto de PDFs atingido; documento na fila")
                     continue
                 counters["PDF"] += 1
@@ -348,6 +354,7 @@ def _enriquecer(lot, http, args, services, counters, publicacoes):
     if valid and candidate and tjsp:
         if (
             lot.processo in tjsp.resultados
+            or args.tjsp_max_processos < 0
             or len(tjsp.resultados) < args.tjsp_max_processos
         ):
             result = tjsp.enriquecer(lot)
@@ -381,14 +388,12 @@ def main(argv=None):
         n < 0
         for n in [
             args.gecko_max_chamadas,
-            args.pdf_max,
-            args.tjsp_max_processos,
             args.tjsp_max_relacionados,
             args.djen_max_buscas_lote,
             args.anuncios_via_editais_max,
         ]
-    ) or (args.limite is not None and args.limite < 0):
-        ap.error("Limites precisam ser não negativos")
+    ) or (args.limite is not None and args.limite < 0) or args.meta_imoveis < 0 or args.pdf_max < -1 or args.tjsp_max_processos < -1:
+        ap.error("Limites inválidos")
     if args.mega_apify and (
         args.mega_apify_max_resultados < 1
         or args.mega_apify_teto_usd <= 0
@@ -403,8 +408,12 @@ def main(argv=None):
         ap.error(
             "Limite do Actor Zuk precisa estar entre 1 e 3000 e custo acima de zero"
         )
-    if min(args.paginas, args.djen_paginas, args.djen_dias) < 1:
+    if args.paginas < -1 or args.djen_paginas < -1 or args.djen_dias < 1 or args.paginas == 0 or args.djen_paginas == 0:
         ap.error("Páginas/dias precisam ser positivos")
+    if args.paginas == -1:
+        args.paginas = 2_147_483_647
+    if args.djen_paginas == -1:
+        args.djen_paginas = 2_147_483_647
     try:
         exclusoes_anteriores, revogacoes_anteriores, arquivo_historico = (
             carregar_historico(args.saida, args.historico)
@@ -516,7 +525,9 @@ def main(argv=None):
             http,
             segundo_grau=args.segundo_grau,
             max_relacionados=args.tjsp_max_relacionados,
-            limite_processos=args.tjsp_max_processos,
+            limite_processos=(
+                None if args.tjsp_max_processos == -1 else args.tjsp_max_processos
+            ),
             checkpoint_path=Path(args.saida).with_suffix("")
             / "captcha_tjsp_checkpoint.json",
         )
@@ -679,7 +690,7 @@ def main(argv=None):
             )
     tjsp_retry_summary = {}
     if args.tjsp and services.get("tjsp"):
-        tjsp_retry_summary = services["tjsp"].repetir_captchas()
+        tjsp_retry_summary = services["tjsp"].finalizar_captchas()
     for key in ("PDF", "DJEN", "TJSP"):
         if (
             key == "PDF"
@@ -697,14 +708,8 @@ def main(argv=None):
             retry_pendencias = tjsp_retry_summary["pendentes"]
             retry_erros = tjsp_retry_summary["falhas_apos_captcha"]
             retry_detail = (
-                "CAPTCHA: "
-                f"{tjsp_retry_summary['captchas_detectados']} detectados, "
-                f"{tjsp_retry_summary['resolvidos']} resolvidos, "
-                f"{retry_pendencias} pendentes após até 2 repetições; "
-                f"{tjsp_retry_summary['retornos_sem_captcha']} retornos sem dados, "
-                f"{retry_erros} falhas após CAPTCHA; "
-                f"{tjsp_retry_summary['tentativas_adicionais']} tentativas adicionais, "
-                f"{tjsp_retry_summary['esperas']} esperas de 60s."
+                f"TJSP: {tjsp_retry_summary['captchas_detectados']} CAPTCHAs detectados; "
+                f"{retry_pendencias} pendentes de conferência manual, sem repetição automática."
             )
         executions.append(
             {
@@ -818,6 +823,12 @@ def main(argv=None):
     print(
         f"Elegíveis: {len(eligible)} | Revisão: {len(review)} | Descartados: {len(discarded)} | Erros: {sum(e['Erros'] for e in executions)}"
     )
+    if args.meta_imoveis and len(eligible) < args.meta_imoveis:
+        print(
+            f"Meta não atingida: {len(eligible)}/{args.meta_imoveis} imóveis elegíveis; "
+            "consulte a fila e as fontes com falha."
+        )
+        return 2
     return 0
 
 

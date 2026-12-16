@@ -50,9 +50,12 @@ def daily_run():
             raise RuntimeError(
                 "Responsável pelo agendamento precisa conectar a conta Microsoft"
             )
-        key = f"daily:{now.date().isoformat()}:0730"
+        key = f"daily:{now.date().isoformat()}:0945"
+        previous_key = f"daily:{now.date().isoformat()}:0730"
         run = db.scalar(
-            select(Run).where(Run.user_id == owner.id, Run.idempotency_key == key)
+            select(Run).where(
+                Run.user_id == owner.id, Run.idempotency_key.in_((key, previous_key))
+            )
         )
         if run is not None:
             event(

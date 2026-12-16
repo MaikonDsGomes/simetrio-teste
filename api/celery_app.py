@@ -20,9 +20,9 @@ celery_app.conf.update(
     enable_utc=True,
     broker_transport_options={"visibility_timeout": settings.max_run_seconds + 1200},
     beat_schedule={
-        "leiloes-dias-uteis-0730": {
+        "leiloes-dias-uteis-0945": {
             "task": "api.scheduler.daily_run",
-            "schedule": crontab(hour=7, minute=30, day_of_week="1-5"),
+            "schedule": crontab(hour=9, minute=45, day_of_week="1-5"),
             "options": {"expires": 3600},
         }
     },

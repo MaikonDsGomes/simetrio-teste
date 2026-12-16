@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,6 +9,16 @@ from coletor.ambiente import carregar_ambiente
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 carregar_ambiente()
+
+
+def _scheduled_owner_email() -> str:
+    configured = os.getenv("SCHEDULED_OWNER_EMAIL", "").strip().lower()
+    if configured:
+        return configured
+    local_file = PROJECT_ROOT / "scheduled_owner.local.json"
+    if local_file.exists():
+        return str(json.loads(local_file.read_text(encoding="utf-8"))["email"]).strip().lower()
+    return ""
 
 
 def _csv(name: str, default: str) -> tuple[str, ...]:
@@ -48,7 +59,7 @@ class Settings:
     )
     max_run_seconds: int = int(os.getenv("API_MAX_RUN_SECONDS", "7200"))
     max_active_runs_per_user: int = int(os.getenv("API_MAX_ACTIVE_RUNS_PER_USER", "1"))
-    scheduled_owner_email: str = os.getenv("SCHEDULED_OWNER_EMAIL", "").strip().lower()
+    scheduled_owner_email: str = _scheduled_owner_email()
     public_registration: bool = (
         os.getenv("API_PUBLIC_REGISTRATION", "true").casefold() == "true"
     )

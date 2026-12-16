@@ -1,0 +1,278 @@
+<?xml version='1.0' encoding='utf-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="Defs_Simetrio" targetNamespace="http://bpmn.io/schema/bpmn" exporter="bpmn-js compatible" exporterVersion="1.0">
+  <bpmn:process id="Process_Coleta" name="Coleta de imóveis judiciais" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="lane_user" name="Usuário / Agenda">
+        <bpmn:flowNodeRef>start_user</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>start_timer</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="lane_ui" name="Front-end Simetrio">
+        <bpmn:flowNodeRef>poll</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>details</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>end</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="lane_api" name="API + Banco + Fila">
+        <bpmn:flowNodeRef>join</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>auth</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>idem</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>existing</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>create</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>queue</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>accepted</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>update</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="lane_worker" name="Worker / Pipeline">
+        <bpmn:flowNodeRef>collect</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>qualify</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>classify</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>files</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>microsoft</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>email</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>local</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="lane_ms" name="Microsoft 365">
+        <bpmn:flowNodeRef>upload</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>send</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="lane_logs" name="Logs operacionais">
+        <bpmn:flowNodeRef>log</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="start_user" name="Iniciar coleta no front-end" />
+    <bpmn:startEvent id="start_timer" name="Agenda seg–sex 07h30">
+      <bpmn:timerEventDefinition />
+    </bpmn:startEvent>
+    <bpmn:exclusiveGateway id="join" name="" gatewayDirection="Unspecified" />
+    <bpmn:task id="auth" name="Validar sessão e permissão" />
+    <bpmn:exclusiveGateway id="idem" name="Repetição da chamada?" gatewayDirection="Diverging" />
+    <bpmn:task id="existing" name="Retornar execução existente" />
+    <bpmn:task id="create" name="Criar execução e registrar pedido" />
+    <bpmn:task id="queue" name="Enfileirar tarefa Redis / Celery" />
+    <bpmn:task id="accepted" name="Responder 202 + run_id" />
+    <bpmn:task id="poll" name="Consultar status e histórico" />
+    <bpmn:task id="collect" name="Coletar fontes e documentos" />
+    <bpmn:task id="qualify" name="Cruzar e aplicar critérios" />
+    <bpmn:task id="classify" name="Mapear • Revisar • Descartar" />
+    <bpmn:task id="files" name="Gerar XLSX, PDFs e evidências" />
+    <bpmn:exclusiveGateway id="microsoft" name="Conta MS conectada?" gatewayDirection="Diverging" />
+    <bpmn:task id="upload" name="Salvar arquivos no OneDrive" />
+    <bpmn:exclusiveGateway id="email" name="Notificar por e-mail?" gatewayDirection="Diverging" />
+    <bpmn:task id="send" name="Enviar links via Microsoft Graph" />
+    <bpmn:task id="local" name="Manter entrega local / pendente" />
+    <bpmn:task id="update" name="Atualizar status e contagens" />
+    <bpmn:task id="details" name="Exibir resumo, imóveis, arquivos e pendências" />
+    <bpmn:endEvent id="end" name="Execução consultável" />
+    <bpmn:task id="log" name="Gravar JSONL diário request_id • user_id • run_id" />
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="start_user" targetRef="join" name="" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="start_timer" targetRef="join" name="" />
+    <bpmn:sequenceFlow id="Flow_3" sourceRef="join" targetRef="auth" name="" />
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="auth" targetRef="idem" name="" />
+    <bpmn:sequenceFlow id="Flow_5" sourceRef="idem" targetRef="existing" name="Sim" />
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="idem" targetRef="create" name="Não" />
+    <bpmn:sequenceFlow id="Flow_7" sourceRef="existing" targetRef="poll" name="" />
+    <bpmn:sequenceFlow id="Flow_8" sourceRef="create" targetRef="queue" name="" />
+    <bpmn:sequenceFlow id="Flow_9" sourceRef="queue" targetRef="accepted" name="" />
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="accepted" targetRef="collect" name="" />
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="collect" targetRef="qualify" name="" />
+    <bpmn:sequenceFlow id="Flow_12" sourceRef="qualify" targetRef="classify" name="" />
+    <bpmn:sequenceFlow id="Flow_13" sourceRef="classify" targetRef="files" name="" />
+    <bpmn:sequenceFlow id="Flow_14" sourceRef="files" targetRef="microsoft" name="" />
+    <bpmn:sequenceFlow id="Flow_15" sourceRef="microsoft" targetRef="upload" name="Sim" />
+    <bpmn:sequenceFlow id="Flow_16" sourceRef="microsoft" targetRef="local" name="Não" />
+    <bpmn:sequenceFlow id="Flow_17" sourceRef="upload" targetRef="email" name="" />
+    <bpmn:sequenceFlow id="Flow_18" sourceRef="local" targetRef="update" name="" />
+    <bpmn:sequenceFlow id="Flow_19" sourceRef="email" targetRef="send" name="Sim" />
+    <bpmn:sequenceFlow id="Flow_20" sourceRef="email" targetRef="update" name="Não" />
+    <bpmn:sequenceFlow id="Flow_21" sourceRef="send" targetRef="update" name="" />
+    <bpmn:sequenceFlow id="Flow_22" sourceRef="update" targetRef="poll" name="" />
+    <bpmn:sequenceFlow id="Flow_23" sourceRef="poll" targetRef="details" name="" />
+    <bpmn:sequenceFlow id="Flow_24" sourceRef="details" targetRef="end" name="" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_1">
+    <bpmndi:BPMNPlane id="Plane_1" bpmnElement="Process_Coleta">
+      <bpmndi:BPMNShape id="Shape_lane_user" bpmnElement="lane_user" isHorizontal="true">
+        <dc:Bounds x="30" y="48" width="2440" height="141" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_lane_ui" bpmnElement="lane_ui" isHorizontal="true">
+        <dc:Bounds x="30" y="193" width="2440" height="171" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_lane_api" bpmnElement="lane_api" isHorizontal="true">
+        <dc:Bounds x="30" y="368" width="2440" height="176" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_lane_worker" bpmnElement="lane_worker" isHorizontal="true">
+        <dc:Bounds x="30" y="548" width="2440" height="186" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_lane_ms" bpmnElement="lane_ms" isHorizontal="true">
+        <dc:Bounds x="30" y="738" width="2440" height="146" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_lane_logs" bpmnElement="lane_logs" isHorizontal="true">
+        <dc:Bounds x="30" y="888" width="2440" height="106" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_start_user" bpmnElement="start_user">
+        <dc:Bounds x="100" y="102" width="100" height="54" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_start_timer" bpmnElement="start_timer">
+        <dc:Bounds x="100" y="150" width="100" height="54" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_join" bpmnElement="join">
+        <dc:Bounds x="260" y="388" width="64" height="64" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_auth" bpmnElement="auth">
+        <dc:Bounds x="365" y="388" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_idem" bpmnElement="idem">
+        <dc:Bounds x="590" y="388" width="70" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_existing" bpmnElement="existing">
+        <dc:Bounds x="710" y="373" width="180" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_create" bpmnElement="create">
+        <dc:Bounds x="710" y="468" width="180" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_queue" bpmnElement="queue">
+        <dc:Bounds x="945" y="468" width="175" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_accepted" bpmnElement="accepted">
+        <dc:Bounds x="1165" y="468" width="160" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_poll" bpmnElement="poll">
+        <dc:Bounds x="1390" y="213" width="180" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_collect" bpmnElement="collect">
+        <dc:Bounds x="1170" y="596" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_qualify" bpmnElement="qualify">
+        <dc:Bounds x="1400" y="596" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_classify" bpmnElement="classify">
+        <dc:Bounds x="1630" y="596" width="180" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_files" bpmnElement="files">
+        <dc:Bounds x="1855" y="596" width="185" height="70" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_microsoft" bpmnElement="microsoft">
+        <dc:Bounds x="2075" y="596" width="74" height="74" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_upload" bpmnElement="upload">
+        <dc:Bounds x="2195" y="758" width="170" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_email" bpmnElement="email">
+        <dc:Bounds x="2195" y="596" width="74" height="74" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_send" bpmnElement="send">
+        <dc:Bounds x="2310" y="783" width="165" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_local" bpmnElement="local">
+        <dc:Bounds x="2190" y="648" width="175" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_update" bpmnElement="update">
+        <dc:Bounds x="2310" y="388" width="165" height="65" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_details" bpmnElement="details">
+        <dc:Bounds x="2310" y="223" width="165" height="76" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <dc:Bounds x="2450" y="228" width="48" height="48" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_log" bpmnElement="log">
+        <dc:Bounds x="1010" y="918" width="310" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_1" bpmnElement="Flow_1">
+        <bpmndi:waypoint x="200" y="129.0" />
+        <bpmndi:waypoint x="260" y="420.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_2" bpmnElement="Flow_2">
+        <bpmndi:waypoint x="200" y="177.0" />
+        <bpmndi:waypoint x="260" y="420.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_3" bpmnElement="Flow_3">
+        <bpmndi:waypoint x="324" y="420.0" />
+        <bpmndi:waypoint x="365" y="423.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_4" bpmnElement="Flow_4">
+        <bpmndi:waypoint x="545" y="423.0" />
+        <bpmndi:waypoint x="590" y="423.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_5" bpmnElement="Flow_5">
+        <bpmndi:waypoint x="660" y="423.0" />
+        <bpmndi:waypoint x="710" y="405.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_6" bpmnElement="Flow_6">
+        <bpmndi:waypoint x="660" y="423.0" />
+        <bpmndi:waypoint x="710" y="500.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_7" bpmnElement="Flow_7">
+        <bpmndi:waypoint x="890" y="405.5" />
+        <bpmndi:waypoint x="1390" y="245.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_8" bpmnElement="Flow_8">
+        <bpmndi:waypoint x="890" y="500.5" />
+        <bpmndi:waypoint x="945" y="500.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_9" bpmnElement="Flow_9">
+        <bpmndi:waypoint x="1120" y="500.5" />
+        <bpmndi:waypoint x="1165" y="500.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_10" bpmnElement="Flow_10">
+        <bpmndi:waypoint x="1325" y="500.5" />
+        <bpmndi:waypoint x="1170" y="631.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_11" bpmnElement="Flow_11">
+        <bpmndi:waypoint x="1350" y="631.0" />
+        <bpmndi:waypoint x="1400" y="631.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_12" bpmnElement="Flow_12">
+        <bpmndi:waypoint x="1580" y="631.0" />
+        <bpmndi:waypoint x="1630" y="631.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_13" bpmnElement="Flow_13">
+        <bpmndi:waypoint x="1810" y="631.0" />
+        <bpmndi:waypoint x="1855" y="631.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_14" bpmnElement="Flow_14">
+        <bpmndi:waypoint x="2040" y="631.0" />
+        <bpmndi:waypoint x="2075" y="633.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_15" bpmnElement="Flow_15">
+        <bpmndi:waypoint x="2149" y="633.0" />
+        <bpmndi:waypoint x="2195" y="790.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_16" bpmnElement="Flow_16">
+        <bpmndi:waypoint x="2149" y="633.0" />
+        <bpmndi:waypoint x="2190" y="678.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_17" bpmnElement="Flow_17">
+        <bpmndi:waypoint x="2365" y="790.5" />
+        <bpmndi:waypoint x="2195" y="633.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_18" bpmnElement="Flow_18">
+        <bpmndi:waypoint x="2365" y="678.0" />
+        <bpmndi:waypoint x="2310" y="420.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_19" bpmnElement="Flow_19">
+        <bpmndi:waypoint x="2269" y="633.0" />
+        <bpmndi:waypoint x="2310" y="815.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_20" bpmnElement="Flow_20">
+        <bpmndi:waypoint x="2269" y="633.0" />
+        <bpmndi:waypoint x="2310" y="420.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_21" bpmnElement="Flow_21">
+        <bpmndi:waypoint x="2475" y="815.5" />
+        <bpmndi:waypoint x="2310" y="420.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_22" bpmnElement="Flow_22">
+        <bpmndi:waypoint x="2475" y="420.5" />
+        <bpmndi:waypoint x="1390" y="245.5" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_23" bpmnElement="Flow_23">
+        <bpmndi:waypoint x="1570" y="245.5" />
+        <bpmndi:waypoint x="2310" y="261.0" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_24" bpmnElement="Flow_24">
+        <bpmndi:waypoint x="2475" y="261.0" />
+        <bpmndi:waypoint x="2450" y="252.0" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

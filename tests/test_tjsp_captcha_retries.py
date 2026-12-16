@@ -43,99 +43,46 @@ def make_consulter(instance, sequence):
     return calls
 
 
-def test_captcha_resolves_after_first_retry_and_checkpoint_keeps_lot(
-    tmp_path, monkeypatch
-):
-    sleeps = []
-    monkeypatch.setattr("coletor.fontes.tjsp.time.sleep", sleeps.append)
-    checkpoint = tmp_path / "run" / "captcha_tjsp_checkpoint.json"
-    tjsp = TJSP(object(), checkpoint_path=checkpoint)
-    calls = make_consulter(
-        tjsp,
-        [
-            result("Captcha / intervenção manual"),
-            result(
-                "Parcial - capa pública e movimentos disponíveis",
-                fields={"classe": "Execução"},
-            ),
-        ],
-    )
-    lot = Lote(
-        "Mega",
-        "https://leiloeiro.example/lote/1",
-        codigo="J10001",
-        imovel="Casa",
-        cidade="São Paulo",
-        processo=CNJ,
-    )
-
-    tjsp.enriquecer(lot)
-    summary = tjsp.repetir_captchas()
-
-    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
-    assert sleeps == [60]
-    assert sum(force_refresh for _, force_refresh in calls) == 1
-    assert summary["resolvidos"] == 1
-    assert summary["pendentes"] == 0
-    assert saved["estado"] == "concluido"
-    assert saved["consultas"][0]["leiloes"][0]["lote"] == "J10001"
-    assert lot.qualificacao["consulta_tjsp"]["campos"]["classe"] == "Execução"
-    assert "1 repetição(ões)" in lot.observacoes
-
-
-def test_persistent_captcha_stops_after_two_retries(tmp_path, monkeypatch):
-    sleeps = []
-    monkeypatch.setattr("coletor.fontes.tjsp.time.sleep", sleeps.append)
+def test_captcha_is_preserved_without_retry(tmp_path, monkeypatch):
     checkpoint = tmp_path / "captcha_tjsp_checkpoint.json"
     tjsp = TJSP(object(), checkpoint_path=checkpoint)
-    calls = make_consulter(
-        tjsp,
-        [result("Captcha / intervenção manual") for _ in range(3)],
-    )
-    lot = Lote(
-        "Mega",
-        "https://leiloeiro.example/lote/2",
-        codigo="J10002",
-        imovel="Apartamento",
-        cidade="Campinas",
-        processo=CNJ,
-    )
-
+    calls = make_consulter(tjsp, [result("Captcha / intervenção manual")])
+    lot = Lote("Mega", "https://leiloeiro.example/lote/1", codigo="J10001", processo=CNJ)
     tjsp.enriquecer(lot)
-    summary = tjsp.repetir_captchas()
-
+    summary = tjsp.finalizar_captchas()
     saved = json.loads(checkpoint.read_text(encoding="utf-8"))
-    assert sleeps == [60, 60]
-    assert sum(force_refresh for _, force_refresh in calls) == 2
-    assert summary["tentativas_adicionais"] == 2
+    assert calls == [(CNJ, False)]
     assert summary["pendentes"] == 1
+    assert summary["tentativas_adicionais"] == summary["esperas"] == 0
     assert saved["estado"] == "parcial"
-    assert saved["consultas"][0]["consultas_totais"] == 3
-    assert "após 2 repetições automáticas" in lot.pendencias[-1]
-    assert lot.processo == CNJ and lot.url.endswith("/2")
+    assert saved["maximo_retentativas"] == 0
+    assert saved["consultas"][0]["consultas_totais"] == 1
+    assert saved["consultas"][0]["leiloes"][0]["lote"] == "J10001"
+    assert any("conferir manualmente" in note for note in lot.pendencias)
 
 
-def test_no_captcha_means_no_wait_or_checkpoint(tmp_path, monkeypatch):
-    sleeps = []
-    monkeypatch.setattr("coletor.fontes.tjsp.time.sleep", sleeps.append)
+def test_shared_cnj_does_not_retry_and_keeps_both_lots(tmp_path):
     checkpoint = tmp_path / "captcha_tjsp_checkpoint.json"
     tjsp = TJSP(object(), checkpoint_path=checkpoint)
-    make_consulter(
-        tjsp,
-        [
-            result(
-                "Parcial - capa pública e movimentos disponíveis",
-                fields={"classe": "Execução"},
-            )
-        ],
-    )
-    lot = Lote("Mega", "https://leiloeiro.example/lote/3", processo=CNJ)
+    calls = make_consulter(tjsp, [result("Captcha / intervenção manual")])
+    first = Lote("Mega", "https://leiloeiro.example/lote/1", codigo="1", processo=CNJ)
+    second = Lote("Mega", "https://leiloeiro.example/lote/2", codigo="2", processo=CNJ)
+    tjsp.enriquecer(first)
+    tjsp.enriquecer(second)
+    summary = tjsp.finalizar_captchas()
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    assert not any(force for _, force in calls)
+    assert summary["pendentes"] == 1
+    assert len(saved["consultas"][0]["leiloes"]) == 2
+    assert all(any("conferir manualmente" in n for n in lot.pendencias) for lot in (first, second))
 
-    tjsp.enriquecer(lot)
-    summary = tjsp.repetir_captchas()
 
-    assert sleeps == []
-    assert summary["captchas_detectados"] == 0
+def test_no_captcha_means_no_checkpoint(tmp_path):
+    checkpoint = tmp_path / "captcha_tjsp_checkpoint.json"
+    tjsp = TJSP(object(), checkpoint_path=checkpoint)
+    make_consulter(tjsp, [result("Parcial", fields={"classe": "Execução"})])
+    tjsp.enriquecer(Lote("Mega", "https://leiloeiro.example/lote/3", processo=CNJ))
+    assert tjsp.finalizar_captchas()["captchas_detectados"] == 0
     assert not checkpoint.exists()
 
 
@@ -175,3 +122,15 @@ def test_forced_retry_bypasses_only_the_requested_http_cache(tmp_path, monkeypat
     assert body == "captcha cached"
     body, _ = client.get(url, force_refresh=True)
     assert body == "fresh page"
+
+
+def test_captcha_does_not_trigger_unified_fallback():
+    class Http:
+        def get(self, url, **kwargs):
+            return "<html><body>Verify you are human</body></html>", "missing.html"
+
+    tjsp = TJSP(Http())
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Consulta alternativa após CAPTCHA")
+    tjsp.consultar_unificada = forbidden
+    assert tjsp.consultar(CNJ)["estado"] == "Captcha / intervenção manual"

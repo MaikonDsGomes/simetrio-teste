@@ -20,12 +20,18 @@ def test_folder_names_use_sao_paulo_time_and_unique_run_id():
     assert drive_folder_name(first) == drive_folder_name(first)
 
 
-def test_schedule_weekdays_at_0730_sao_paulo():
-    entry = celery_app.conf.beat_schedule["leiloes-dias-uteis-0730"]
-    assert entry["schedule"].hour == {7}
-    assert entry["schedule"].minute == {30}
+def test_schedule_weekdays_at_0945_sao_paulo():
+    entry = celery_app.conf.beat_schedule["leiloes-dias-uteis-0945"]
+    assert entry["schedule"].hour == {9}
+    assert entry["schedule"].minute == {45}
     assert entry["schedule"].day_of_week == {1, 2, 3, 4, 5}
     assert celery_app.conf.timezone == "America/Sao_Paulo"
+
+
+def test_msal_scopes_exclude_reserved_identity_scopes():
+    assert microsoft._msal_scopes(
+        ("openid", "profile", "offline_access", "User.Read", "Files.ReadWrite", "Mail.Send")
+    ) == ["User.Read", "Files.ReadWrite", "Mail.Send"]
 
 
 def test_mail_targets_registered_recipient_and_includes_folder(monkeypatch):
