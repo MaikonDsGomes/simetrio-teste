@@ -1,5 +1,10 @@
 # Coletor de leilões judiciais em SP
 
+## Instalação em outro computador
+
+Baixe o backend com `git clone https://github.com/MaikonDsGomes/simetrio-teste.git simetrio-teste-tecnico`.
+Consulte o [manual em Markdown](docs/INSTALACAO_LOCAL.md) ou o [PDF](docs/INSTALACAO_LOCAL.pdf) para instalar com ou sem o [painel](https://github.com/MaikonDsGomes/simetrio-front-teste).
+
 Logs estruturados por dia, com proteção de dados sensíveis e correlação por usuário/execução: [guia de logs](docs/LOGS.md).
 
 Para executar a nova API REST com login JWT, banco MySQL, worker e entrega ao OneDrive, consulte o [guia da API](docs/API_REST.md). A execução exige configurar os novos valores no `.env`, iniciar MySQL/Redis e registrar o aplicativo Microsoft Entra.

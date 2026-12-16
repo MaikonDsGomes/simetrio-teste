@@ -10,12 +10,13 @@ Guia para Windows 10/11 com PowerShell. Instale primeiro o backend. Escolha entr
 
 ## 2. Preparar o computador
 
-Instale Python 3.11 ou 3.12 de 64 bits e habilite a opção de adicionar ao PATH. Para API, instale Docker Desktop com WSL 2 e inicie-o. Para o painel, instale Node.js 20.19 ou superior na série 20, ou 22.12 ou superior, com npm. Git é necessário se for clonar os projetos. Obtenha os repositórios pelo endereço fornecido pela equipe ou copie suas pastas completas, sem `.env`, `.venv` ou `node_modules`.
+Instale Python 3.11 ou 3.12 de 64 bits e habilite a opção de adicionar ao PATH. Para API, instale Docker Desktop com WSL 2 e inicie-o. Para o painel, instale Node.js 20.19 ou superior na série 20, ou 22.12 ou superior, com npm. Instale Git para baixar os repositórios do GitHub.
 
 Abra PowerShell e confira as ferramentas do modo escolhido.
 
 ```powershell
 python --version
+git --version
 docker --version
 docker compose version
 node --version
@@ -23,6 +24,25 @@ npm --version
 ```
 
 As portas 8000, 3307 e 6379 são usadas pela API e suas dependências no fluxo abaixo. O painel usa 5173. Se alguma estiver ocupada, resolva o conflito antes de iniciar. A porta 3306 pode continuar ocupada por outro MySQL.
+
+## Baixar os projetos do GitHub
+
+No PowerShell, crie a pasta de trabalho e baixe o backend. Se o repositório for privado, entre no GitHub com uma conta que tenha acesso quando o Git solicitar autenticação.
+
+```powershell
+New-Item -ItemType Directory -Force C:\projetos | Out-Null
+Set-Location C:\projetos
+git clone https://github.com/MaikonDsGomes/simetrio-teste.git simetrio-teste-tecnico
+```
+
+Para instalar também o painel, baixe o frontend.
+
+```powershell
+Set-Location C:\projetos
+git clone https://github.com/MaikonDsGomes/simetrio-front-teste.git simetrio-front-teste
+```
+
+Se as pastas já existirem, confira as alterações locais com `git status` dentro de cada projeto. Para atualizar uma cópia existente e limpa, execute `git pull --ff-only` na pasta correspondente. Os arquivos `.env` e `.env.local` são criados na máquina durante a configuração.
 
 ## 3. Instalar o backend
 
